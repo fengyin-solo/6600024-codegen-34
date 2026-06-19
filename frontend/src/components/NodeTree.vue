@@ -71,7 +71,7 @@
         </el-descriptions-item>
       </el-descriptions>
 
-      <div class="mt-3 flex gap-2">
+      <div class="mt-3 flex gap-2 flex-wrap">
         <el-button
           v-if="store.selectedNode.type === 'Variable'"
           type="primary"
@@ -88,6 +88,14 @@
         >
           读取
         </el-button>
+        <el-button
+          type="warning"
+          size="small"
+          @click="handleSaveSnapshot"
+        >
+          <el-icon><Camera /></el-icon>
+          <span class="ml-1">保存快照</span>
+        </el-button>
       </div>
     </div>
   </div>
@@ -95,7 +103,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Folder, DataLine } from '@element-plus/icons-vue'
+import { Folder, DataLine, Camera } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { useOpcuaStore } from '../store/opcua'
 import type { OPCUANode } from '../types'
@@ -130,6 +138,11 @@ function handleSubscribe() {
 function handleReadValue() {
   if (!store.selectedNode) return
   ElMessage.success(`${store.selectedNode.name} = ${store.selectedNode.value} ${store.selectedNode.unit || ''}`)
+}
+
+function handleSaveSnapshot() {
+  const snapshot = store.createSnapshot()
+  ElMessage.success(`已保存数据快照: ${snapshot.name}（${snapshot.nodes.size} 个节点）`)
 }
 </script>
 

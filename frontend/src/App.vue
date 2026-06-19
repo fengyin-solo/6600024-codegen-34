@@ -40,64 +40,96 @@
         <DataDashboard />
       </main>
 
-      <!-- 右侧面板: 报警列表 -->
+      <!-- 右侧面板: 报警列表 + 快照对比 -->
       <aside class="right-panel">
-        <div class="alarm-panel">
-          <div class="alarm-header">
-            <h3 class="text-lg font-bold text-yellow-400">报警事件</h3>
-            <el-button type="danger" size="small" text @click="store.clearAlarms()" v-if="store.alarms.length > 0">
-              清空
-            </el-button>
-          </div>
+        <el-tabs v-model="activeRightTab" class="right-tabs">
+          <el-tab-pane name="alarms">
+            <template #label>
+              <div class="tab-label">
+                <el-icon><Bell /></el-icon>
+                <span>报警</span>
+                <el-badge
+                  v-if="store.activeAlarmsCount > 0"
+                  :value="store.activeAlarmsCount"
+                  :max="99"
+                  class="tab-badge"
+                />
+              </div>
+            </template>
+            <div class="alarm-panel">
+              <div class="alarm-header">
+                <h3 class="text-lg font-bold text-yellow-400">报警事件</h3>
+                <el-button type="danger" size="small" text @click="store.clearAlarms()" v-if="store.alarms.length > 0">
+                  清空
+                </el-button>
+              </div>
 
-          <div class="alarm-stats">
-            <el-tag type="danger" size="small">严重: {{ criticalCount }}</el-tag>
-            <el-tag type="warning" size="small">活跃: {{ store.activeAlarmsCount }}</el-tag>
-            <el-tag type="info" size="small">总计: {{ store.alarms.length }}</el-tag>
-          </div>
+              <div class="alarm-stats">
+                <el-tag type="danger" size="small">严重: {{ criticalCount }}</el-tag>
+                <el-tag type="warning" size="small">活跃: {{ store.activeAlarmsCount }}</el-tag>
+                <el-tag type="info" size="small">总计: {{ store.alarms.length }}</el-tag>
+              </div>
 
-          <div class="alarm-list">
-            <div
-              v-for="alarm in store.alarms"
-              :key="alarm.id"
-              class="alarm-item"
-              :class="{
-                'alarm-critical': alarm.severity === 'Critical',
-                'alarm-high': alarm.severity === 'High',
-                'alarm-medium': alarm.severity === 'Medium',
-                'alarm-acknowledged': alarm.acknowledged
-              }"
-            >
-              <div class="alarm-item-header">
-                <el-tag
-                  :type="getSeverityType(alarm.severity)"
-                  size="small"
-                  effect="dark"
+              <div class="alarm-list">
+                <div
+                  v-for="alarm in store.alarms"
+                  :key="alarm.id"
+                  class="alarm-item"
+                  :class="{
+                    'alarm-critical': alarm.severity === 'Critical',
+                    'alarm-high': alarm.severity === 'High',
+                    'alarm-medium': alarm.severity === 'Medium',
+                    'alarm-acknowledged': alarm.acknowledged
+                  }"
                 >
-                  {{ getSeverityLabel(alarm.severity) }}
-                </el-tag>
-                <span class="alarm-time">{{ formatTime(alarm.timestamp) }}</span>
-              </div>
-              <div class="alarm-item-body">
-                <span class="alarm-node">{{ alarm.nodeName }}</span>
-                <p class="alarm-message">{{ alarm.message }}</p>
-              </div>
-              <el-button
-                v-if="!alarm.acknowledged"
-                type="primary"
-                size="small"
-                text
-                @click="store.acknowledgeAlarm(alarm.id)"
-              >
-                确认
-              </el-button>
-            </div>
+                  <div class="alarm-item-header">
+                    <el-tag
+                      :type="getSeverityType(alarm.severity)"
+                      size="small"
+                      effect="dark"
+                    >
+                      {{ getSeverityLabel(alarm.severity) }}
+                    </el-tag>
+                    <span class="alarm-time">{{ formatTime(alarm.timestamp) }}</span>
+                  </div>
+                  <div class="alarm-item-body">
+                    <span class="alarm-node">{{ alarm.nodeName }}</span>
+                    <p class="alarm-message">{{ alarm.message }}</p>
+                  </div>
+                  <el-button
+                    v-if="!alarm.acknowledged"
+                    type="primary"
+                    size="small"
+                    text
+                    @click="store.acknowledgeAlarm(alarm.id)"
+                  >
+                    确认
+                  </el-button>
+                </div>
 
-            <div v-if="store.alarms.length === 0" class="no-alarms">
-              <el-empty description="暂无报警" :image-size="60" />
+                <div v-if="store.alarms.length === 0" class="no-alarms">
+                  <el-empty description="暂无报警" :image-size="60" />
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
+          </el-tab-pane>
+
+          <el-tab-pane name="snapshots">
+            <template #label>
+              <div class="tab-label">
+                <el-icon><Camera /></el-icon>
+                <span>快照对比</span>
+                <el-badge
+                  v-if="store.snapshots.length > 0"
+                  :value="store.snapshots.length"
+                  :max="99"
+                  class="tab-badge"
+                />
+              </div>
+            </template>
+            <SnapshotCompare />
+          </el-tab-pane>
+        </el-tabs>
       </aside>
     </div>
   </div>
@@ -105,15 +137,17 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { Monitor, Bell, CircleCheck, CircleClose } from '@element-plus/icons-vue'
+import { Monitor, Bell, CircleCheck, CircleClose, Camera } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { useOpcuaStore } from './store/opcua'
 import NodeTree from './components/NodeTree.vue'
 import DataDashboard from './components/DataDashboard.vue'
+import SnapshotCompare from './components/SnapshotCompare.vue'
 import type { AlarmEvent } from './types'
 
 const store = useOpcuaStore()
 const updateTimer = ref<number | null>(null)
+const activeRightTab = ref('alarms')
 
 const criticalCount = computed(() =>
   store.alarms.filter(a => a.severity === 'Critical' && !a.acknowledged).length
@@ -338,5 +372,57 @@ onUnmounted(() => {
 
 .alarm-badge {
   cursor: pointer;
+}
+
+.right-tabs {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+:deep(.right-tabs .el-tabs__header) {
+  margin: 0;
+  background: rgba(30, 41, 59, 0.6);
+  border-bottom: 1px solid rgba(71, 85, 105, 0.5);
+}
+
+:deep(.right-tabs .el-tabs__nav-wrap::after) {
+  background-color: rgba(71, 85, 105, 0.5) !important;
+}
+
+:deep(.right-tabs .el-tabs__item) {
+  color: #94a3b8 !important;
+  height: 44px;
+  line-height: 44px;
+}
+
+:deep(.right-tabs .el-tabs__item.is-active) {
+  color: #22d3ee !important;
+}
+
+:deep(.right-tabs .el-tabs__active-bar) {
+  background-color: #06b6d4 !important;
+}
+
+:deep(.right-tabs .el-tab-pane) {
+  height: 100%;
+  overflow: hidden;
+}
+
+:deep(.right-tabs .el-tabs__content) {
+  flex: 1;
+  overflow: hidden;
+  height: calc(100% - 44px);
+}
+
+.tab-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.tab-badge {
+  margin-left: 2px;
 }
 </style>

@@ -1,6 +1,15 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import type { OPCUANode, DataValue, AlarmEvent, SubscriptionConfig } from '../types'
+import type {
+  OPCUANode,
+  DataValue,
+  AlarmEvent,
+  SubscriptionConfig,
+  DataSnapshot,
+  SnapshotNodeData,
+  SnapshotCompareResult,
+  SnapshotDiffItem
+} from '../types'
 
 export const useOpcuaStore = defineStore('opcua', () => {
   // 状态
@@ -11,6 +20,8 @@ export const useOpcuaStore = defineStore('opcua', () => {
   const realTimeData = ref<Map<string, DataValue>>(new Map())
   const isConnected = ref(false)
   const dataHistory = ref<Map<string, Array<{ timestamp: number; value: number }>>>(new Map())
+  const snapshots = ref<DataSnapshot[]>([])
+  const selectedSnapshotId = ref<string | null>(null)
 
   // 初始化模拟节点树
   function initNodeTree() {
@@ -274,6 +285,152 @@ export const useOpcuaStore = defineStore('opcua', () => {
     isConnected.value = false
   }
 
+  // 创建数据快照
+  function createSnapshot(name?: string, description?: string): DataSnapshot {
+    const variableNodes = getAllVariableNodes()
+    const nodeDataMap = new Map<string, SnapshotNodeData>()
+
+    variableNodes.forEach(node => {
+      const realtimeData = realTimeData.value.get(node.id)
+      const nodeData: SnapshotNodeData = {
+        nodeId: node.nodeId,
+        nodeName: node.name,
+        value: realtimeData?.value ?? node.value,
+        unit: node.unit,
+        quality: (realtimeData?.quality as 'Good' | 'Bad' | 'Uncertain') ?? node.quality ?? 'Good',
+        dataType: node.dataType
+      }
+      nodeDataMap.set(node.id, nodeData)
+    })
+
+    const snapshot: DataSnapshot = {
+      id: `snapshot_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+      name: name || `快照 ${new Date().toLocaleString('zh-CN', { hour12: false })}`,
+      description,
+      timestamp: Date.now(),
+      nodes: nodeDataMap
+    }
+
+    snapshots.value.unshift(snapshot)
+    return snapshot
+  }
+
+  // 删除快照
+  function deleteSnapshot(snapshotId: string): boolean {
+    const index = snapshots.value.findIndex(s => s.id === snapshotId)
+    if (index !== -1) {
+      snapshots.value.splice(index, 1)
+      if (selectedSnapshotId.value === snapshotId) {
+        selectedSnapshotId.value = null
+      }
+      return true
+    }
+    return false
+  }
+
+  // 选择快照用于对比
+  function selectSnapshot(snapshotId: string | null) {
+    selectedSnapshotId.value = snapshotId
+  }
+
+  // 获取当前选中的快照
+  function getSelectedSnapshot(): DataSnapshot | null {
+    if (!selectedSnapshotId.value) return null
+    return snapshots.value.find(s => s.id === selectedSnapshotId.value) || null
+  }
+
+  // 获取节点当前值（内部使用）
+  function getNodeCurrentValue(nodeId: string): DataValue | undefined {
+    return realTimeData.value.get(nodeId)
+  }
+
+  // 对比快照与当前实时数据
+  function compareWithSnapshot(snapshotId: string): SnapshotCompareResult | null {
+    const snapshot = snapshots.value.find(s => s.id === snapshotId)
+    if (!snapshot) return null
+
+    const diffs: SnapshotDiffItem[] = []
+    let changedCount = 0
+    let qualityChangedCount = 0
+
+    snapshot.nodes.forEach((snapshotNode, nodeKey) => {
+      const node = findNodeByIdInternal(nodeKey)
+      const currentData = realTimeData.value.get(nodeKey)
+
+      if (!node && !currentData) return
+
+      const currentValue = currentData?.value ?? node?.value
+      const currentQuality = (currentData?.quality as 'Good' | 'Bad' | 'Uncertain') ?? node?.quality ?? 'Good'
+
+      let diffValue: number | null = null
+      let diffPercent: number | null = null
+      let changed = false
+
+      const snapVal = snapshotNode.value
+      if (typeof snapVal === 'number' && typeof currentValue === 'number') {
+        diffValue = Math.round((currentValue - snapVal) * 10000) / 10000
+        if (snapVal !== 0) {
+          diffPercent = Math.round((diffValue / snapVal) * 10000) / 100
+        }
+        changed = snapVal !== currentValue
+      } else {
+        changed = snapVal !== currentValue
+      }
+
+      const qualityChanged = snapshotNode.quality !== currentQuality
+
+      if (changed) changedCount++
+      if (qualityChanged) qualityChangedCount++
+
+      diffs.push({
+        nodeId: snapshotNode.nodeId,
+        nodeName: snapshotNode.nodeName,
+        unit: snapshotNode.unit,
+        snapshotValue: snapVal,
+        currentValue: currentValue as number | boolean | string,
+        snapshotQuality: snapshotNode.quality,
+        currentQuality,
+        diffValue,
+        diffPercent,
+        changed,
+        qualityChanged
+      })
+    })
+
+    diffs.sort((a, b) => {
+      if (a.changed !== b.changed) return a.changed ? -1 : 1
+      if (a.qualityChanged !== b.qualityChanged) return a.qualityChanged ? -1 : 1
+      return a.nodeName.localeCompare(b.nodeName)
+    })
+
+    return {
+      snapshotId: snapshot.id,
+      snapshotName: snapshot.name,
+      snapshotTimestamp: snapshot.timestamp,
+      compareTimestamp: Date.now(),
+      totalNodes: diffs.length,
+      changedNodes: changedCount,
+      unchangedNodes: diffs.length - changedCount,
+      qualityChangedNodes: qualityChangedCount,
+      diffs
+    }
+  }
+
+  // 内部方法：根据 id 查找节点
+  function findNodeByIdInternal(id: string): OPCUANode | undefined {
+    function search(nodes: OPCUANode[]): OPCUANode | undefined {
+      for (const node of nodes) {
+        if (node.id === id) return node
+        if (node.children) {
+          const found = search(node.children)
+          if (found) return found
+        }
+      }
+      return undefined
+    }
+    return search(nodeTree.value)
+  }
+
   // 计算属性
   const activeAlarmsCount = computed(() => alarms.value.filter(a => !a.acknowledged).length)
   const criticalAlarmsCount = computed(() => alarms.value.filter(a => a.severity === 'Critical' && !a.acknowledged).length)
@@ -287,6 +444,8 @@ export const useOpcuaStore = defineStore('opcua', () => {
     realTimeData,
     isConnected,
     dataHistory,
+    snapshots,
+    selectedSnapshotId,
     // 方法
     initNodeTree,
     simulateDataUpdate,
@@ -298,6 +457,11 @@ export const useOpcuaStore = defineStore('opcua', () => {
     connect,
     disconnect,
     getAllVariableNodes,
+    createSnapshot,
+    deleteSnapshot,
+    selectSnapshot,
+    getSelectedSnapshot,
+    compareWithSnapshot,
     // 计算属性
     activeAlarmsCount,
     criticalAlarmsCount

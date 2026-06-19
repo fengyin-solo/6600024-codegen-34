@@ -60,3 +60,50 @@ export interface NodeDetail {
   history?: HistoryDataPoint[]
   subscriptions?: SubscriptionConfig[]
 }
+
+// 快照节点数据
+export interface SnapshotNodeData {
+  nodeId: string
+  nodeName: string
+  value: number | boolean | string
+  unit?: string
+  quality: 'Good' | 'Bad' | 'Uncertain'
+  dataType?: string
+}
+
+// 数据快照
+export interface DataSnapshot {
+  id: string
+  name: string
+  description?: string
+  timestamp: number
+  nodes: Map<string, SnapshotNodeData>
+}
+
+// 单个节点的对比差异
+export interface SnapshotDiffItem {
+  nodeId: string
+  nodeName: string
+  unit?: string
+  snapshotValue: number | boolean | string
+  currentValue: number | boolean | string
+  snapshotQuality: 'Good' | 'Bad' | 'Uncertain'
+  currentQuality: 'Good' | 'Bad' | 'Uncertain'
+  diffValue: number | null
+  diffPercent: number | null
+  changed: boolean
+  qualityChanged: boolean
+}
+
+// 对比结果
+export interface SnapshotCompareResult {
+  snapshotId: string
+  snapshotName: string
+  snapshotTimestamp: number
+  compareTimestamp: number
+  totalNodes: number
+  changedNodes: number
+  unchangedNodes: number
+  qualityChangedNodes: number
+  diffs: SnapshotDiffItem[]
+}
